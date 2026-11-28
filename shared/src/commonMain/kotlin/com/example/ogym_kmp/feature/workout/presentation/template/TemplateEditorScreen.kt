@@ -40,6 +40,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ogym_kmp.core.common.model.WeightUnit
 import com.example.ogym_kmp.feature.exercise.domain.model.Exercise
 import com.example.ogym_kmp.feature.workout.presentation.active.ExercisePickerState
 import com.example.ogym_kmp.feature.workout.presentation.component.ExercisePickerDialog
@@ -289,7 +290,7 @@ fun TemplateEditorScreen(
                         }
                     }
                     if (exercise.sets.isNotEmpty()) {
-                        TemplateSetHeader()
+                        TemplateSetHeader(state.weightUnit)
                     }
                     exercise.sets.forEachIndexed { setIndex, set ->
                         val input = state.inputs[set.id] ?: TemplateSetInputUi()
@@ -355,13 +356,13 @@ private fun TemplateAddSetButtonContent() {
 }
 
 @Composable
-private fun TemplateSetHeader() {
+private fun TemplateSetHeader(weightUnit: WeightUnit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TemplateHeaderText("Set", Modifier.weight(0.6f))
-        TemplateHeaderText("LB", Modifier.weight(1.7f))
+        TemplateHeaderText(weightUnit.name, Modifier.weight(1.7f))
         TemplateHeaderText("Reps", Modifier.weight(1.7f))
     }
 }

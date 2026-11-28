@@ -20,12 +20,9 @@ import com.example.ogym_kmp.feature.workout.presentation.active.ExercisePickerSt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.ExperimentalUuidApi
@@ -41,6 +38,7 @@ data class TemplateEditorUiState(
     val error: String? = null,
     val isEditing: Boolean = false,
     val loadingTemplate: Boolean = false,
+    val weightUnit: WeightUnit = WeightUnit.LB,
 )
 
 data class TemplateSetInputUi(val weight: String = "", val reps: String = "")
@@ -77,15 +75,16 @@ class TemplateEditorViewModel(
     val uiState = _uiState.asStateFlow()
     private val _events = Channel<TemplateEditorEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
-    private val preferredWeightUnit: StateFlow<WeightUnit> =
-        weightUnitPreferences.weightUnit.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = WeightUnit.LB,
-        )
 
     init {
-        if (templateId != null) loadTemplate(templateId)
+        if (templateId != null) {
+            loadTemplate(templateId)
+        } else {
+            viewModelScope.launch {
+                val preferredWeightUnit = weightUnitPreferences.weightUnit.first()
+                _uiState.update { it.copy(weightUnit = preferredWeightUnit) }
+            }
+        }
     }
 
     private fun loadTemplate(templateId: Uuid) {
@@ -144,6 +143,7 @@ class TemplateEditorViewModel(
                             )
                         },
                         loadingTemplate = false,
+                        weightUnit = editorWeightUnit,
                     )
                 }
             } catch (e: CancellationException) {
@@ -225,8 +225,7 @@ class TemplateEditorViewModel(
                             currentExercise.sets.size,
                             newInput.reps.toIntOrNull() ?: 0,
                             newInput.weight.toDoubleOrNull() ?: 0.0,
-                            currentExercise.sets.lastOrNull()?.weightUnit
-                                ?: preferredWeightUnit.value,
+                            state.weightUnit,
                             false,
                         ),
                     ) else currentExercise
