@@ -27,6 +27,7 @@ The app has two main destinations.
 
 **Profile**
 - Theme setting: Light, Dark or System, persisted across restarts.
+- Weight unit setting: kg or lb (lb by default), persisted across restarts. New workouts and template sets use this unit; when a template or the template editor opens, its weights are converted to it (rounded to the nearest 0.5) and "previous" values are shown in it.
 - The full profile page is not built yet.
 
 ### Not implemented yet
