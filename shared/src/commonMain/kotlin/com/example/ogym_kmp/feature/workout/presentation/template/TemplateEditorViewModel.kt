@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ogym_kmp.core.common.currentInstant
 import com.example.ogym_kmp.core.common.model.WeightUnit
+import com.example.ogym_kmp.core.common.model.convertWeightRounded
+import com.example.ogym_kmp.core.preferences.WeightUnitPreferences
 import com.example.ogym_kmp.feature.exercise.domain.model.Exercise
 import com.example.ogym_kmp.feature.exercise.domain.usecase.GetExercises
 import com.example.ogym_kmp.feature.workout.domain.model.ActiveWorkoutExerciseDraft
@@ -19,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -35,6 +38,7 @@ data class TemplateEditorUiState(
     val error: String? = null,
     val isEditing: Boolean = false,
     val loadingTemplate: Boolean = false,
+    val weightUnit: WeightUnit = WeightUnit.LB,
 )
 
 data class TemplateSetInputUi(val weight: String = "", val reps: String = "")
@@ -59,6 +63,7 @@ class TemplateEditorViewModel(
     private val getWorkoutTemplate: GetWorkoutTemplate,
     private val createWorkoutTemplate: CreateWorkoutTemplate,
     private val updateWorkoutTemplate: UpdateWorkoutTemplate,
+    private val weightUnitPreferences: WeightUnitPreferences,
     private val templateId: Uuid? = null,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
@@ -72,7 +77,14 @@ class TemplateEditorViewModel(
     val events = _events.receiveAsFlow()
 
     init {
-        if (templateId != null) loadTemplate(templateId)
+        if (templateId != null) {
+            loadTemplate(templateId)
+        } else {
+            viewModelScope.launch {
+                val preferredWeightUnit = weightUnitPreferences.weightUnit.first()
+                _uiState.update { it.copy(weightUnit = preferredWeightUnit) }
+            }
+        }
     }
 
     private fun loadTemplate(templateId: Uuid) {
@@ -91,42 +103,57 @@ class TemplateEditorViewModel(
                 }
 
                 val exercisesById = getExercises().associateBy(Exercise::id)
-                _uiState.update { state ->
-                    state.copy(
-                        exercises = template.exercises.sortedBy { it.positionInTemplate }.map { exercise ->
-                            ActiveWorkoutExerciseDraft(
-                                id = exercise.id,
-                                exerciseId = exercise.exerciseId,
-                                exerciseName = exercisesById[exercise.exerciseId]?.name ?: "Unknown exercise",
-                                positionInWorkout = exercise.positionInTemplate,
-                                muscleGroups = exercisesById[exercise.exerciseId]?.muscleGroups?.toSet().orEmpty(),
-                                sets = exercise.sets.sortedBy { it.positionInExercise }.map { set ->
+                val editorWeightUnit = weightUnitPreferences.weightUnit.first()
+                val exercises = template.exercises.sortedBy { it.positionInTemplate }
+                    .map { exercise ->
+                        ActiveWorkoutExerciseDraft(
+                            id = exercise.id,
+                            exerciseId = exercise.exerciseId,
+                            exerciseName = exercisesById[exercise.exerciseId]?.name
+                                ?: "Unknown exercise",
+                            positionInWorkout = exercise.positionInTemplate,
+                            muscleGroups = exercisesById[exercise.exerciseId]?.muscleGroups?.toSet()
+                                .orEmpty(),
+                            sets = exercise.sets.sortedBy { it.positionInExercise }
+                                .map { set ->
                                     ActiveWorkoutSetDraft(
                                         id = set.id,
                                         positionInExercise = set.positionInExercise,
                                         reps = set.targetReps,
-                                        weight = set.targetWeight,
-                                        weightUnit = set.targetWeightUnit,
+                                        weight = convertWeightRounded(
+                                            weight = set.targetWeight,
+                                            from = set.targetWeightUnit,
+                                            to = editorWeightUnit,
+                                        ),
+                                        weightUnit = editorWeightUnit,
                                         completed = false,
                                     )
                                 },
-                            )
-                        },
+                        )
+                    }
+
+                _uiState.update { state ->
+                    state.copy(
+                        exercises = exercises,
                         name = template.name,
-                        inputs = template.exercises.flatMap { it.sets }.associate { set ->
+                        inputs = exercises.flatMap { it.sets }.associate { set ->
                             set.id to TemplateSetInputUi(
-                                weight = set.targetWeight.toString(),
-                                reps = set.targetReps.toString(),
+                                weight = set.weight.toString(),
+                                reps = set.reps.toString(),
                             )
                         },
                         loadingTemplate = false,
+                        weightUnit = editorWeightUnit,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update {
-                    it.copy(loadingTemplate = false, error = e.message ?: "Unable to load template.")
+                    it.copy(
+                        loadingTemplate = false,
+                        error = e.message ?: "Unable to load template."
+                    )
                 }
             }
         }
@@ -138,7 +165,11 @@ class TemplateEditorViewModel(
         TemplateEditorAction.ClosePicker -> _uiState.update { it.copy(pickerVisible = false) }
         is TemplateEditorAction.SelectExercise -> addExercise(action.exercise)
         is TemplateEditorAction.AddSet -> addSet(action.exerciseId)
-        is TemplateEditorAction.MoveExercise -> moveExercise(action.exerciseId, action.targetExerciseId)
+        is TemplateEditorAction.MoveExercise -> moveExercise(
+            action.exerciseId,
+            action.targetExerciseId
+        )
+
         is TemplateEditorAction.RemoveExercise -> removeExercise(action.exerciseId)
         is TemplateEditorAction.RemoveSet -> removeSet(action.setId)
         is TemplateEditorAction.ChangeWeight -> changeInput(action.setId, weight = action.value)
@@ -152,8 +183,17 @@ class TemplateEditorViewModel(
         viewModelScope.launch {
             try {
                 _uiState.update { it.copy(picker = ExercisePickerState.Data(getExercises())) }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _uiState.update { it.copy(picker = ExercisePickerState.Error(e.message ?: "Unable to load exercises.")) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        picker = ExercisePickerState.Error(
+                            e.message ?: "Unable to load exercises."
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -185,7 +225,7 @@ class TemplateEditorViewModel(
                             currentExercise.sets.size,
                             newInput.reps.toIntOrNull() ?: 0,
                             newInput.weight.toDoubleOrNull() ?: 0.0,
-                            currentExercise.sets.lastOrNull()?.weightUnit ?: WeightUnit.LB,
+                            state.weightUnit,
                             false,
                         ),
                     ) else currentExercise
@@ -241,7 +281,12 @@ class TemplateEditorViewModel(
         if (reps != null && reps.any { !it.isDigit() }) return
         _uiState.update { state ->
             val old = state.inputs[setId] ?: TemplateSetInputUi()
-            state.copy(inputs = state.inputs + (setId to old.copy(weight = weight ?: old.weight, reps = reps ?: old.reps)))
+            state.copy(
+                inputs = state.inputs + (setId to old.copy(
+                    weight = weight ?: old.weight,
+                    reps = reps ?: old.reps
+                ))
+            )
         }
     }
 
@@ -274,8 +319,9 @@ class TemplateEditorViewModel(
                     updateWorkoutTemplate(input, currentInstant())
                 }
                 _events.send(TemplateEditorEvent.Saved)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         saving = false,
@@ -291,4 +337,7 @@ class TemplateEditorViewModel(
     }
 }
 
-sealed interface TemplateEditorEvent { data object Closed : TemplateEditorEvent; data object Saved : TemplateEditorEvent }
+sealed interface TemplateEditorEvent {
+    data object Closed : TemplateEditorEvent;
+    data object Saved : TemplateEditorEvent
+}

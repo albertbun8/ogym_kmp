@@ -42,7 +42,7 @@ val workoutModule = module {
     factory { GetWorkoutTemplates(get()) }
     factory { GetWorkoutTemplate(get()) }
     factory { GetWorkoutSessions(get()) }
-    factory { StartEmptyWorkout(get()) }
+    factory { StartEmptyWorkout(get(), get()) }
     factory { GetActiveWorkout(get()) }
     factory { DiscardActiveWorkout(get()) }
     factory { AddExerciseToActiveWorkout(get()) }
@@ -54,7 +54,7 @@ val workoutModule = module {
     factory { SetActiveWorkoutSetCompletion(get()) }
     factory { GetPreviousExercisePerformances(get()) }
     factory { FinishActiveWorkout(get(), get()) }
-    factory { StartWorkoutFromTemplate(get(), get(), get()) }
+    factory { StartWorkoutFromTemplate(get(), get(), get(), get()) }
     factory { CreateWorkoutTemplate(get()) }
     factory { UpdateWorkoutTemplate(get()) }
     factory { DeleteWorkoutTemplate(get()) }
@@ -79,6 +79,7 @@ val workoutModule = module {
     }
     viewModel { params ->
         TemplateEditorViewModel(
+            get(),
             get(),
             get(),
             get(),

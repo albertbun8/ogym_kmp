@@ -1,7 +1,9 @@
 package com.example.ogym_kmp.core.di
 
+import androidx.datastore.core.DataStore
 import com.example.ogym_kmp.core.database.OGymDatabase
 import com.example.ogym_kmp.feature.exercise.di.exerciseModule
+import com.example.ogym_kmp.feature.settings.di.settingsModule
 import com.example.ogym_kmp.feature.workout.di.workoutModule
 import com.example.ogym_kmp.feature.workout.domain.model.ActiveWorkoutDraft
 import com.example.ogym_kmp.feature.workout.domain.model.WorkoutTemplate
@@ -17,14 +19,20 @@ class KoinModulesTest {
     @Test
     fun featureModulesCanBeResolved() {
         val featureModules = module {
-            includes(exerciseModule, workoutModule)
+            // settingsModule provides WeightUnitPreferences,
+            // which the workout use cases need.
+            includes(exerciseModule, workoutModule, settingsModule)
         }
 
         featureModules.verify(
             extraTypes = listOf(
                 HttpClient::class,
                 OGymDatabase::class,
-                ActiveWorkoutDraft::class
+                ActiveWorkoutDraft::class,
+                // DataStoreSettingsRepository needs a DataStore.
+                // coreModule provides it in the app; here we only declare
+                // that it will exist.
+                DataStore::class,
             ),
         )
     }
