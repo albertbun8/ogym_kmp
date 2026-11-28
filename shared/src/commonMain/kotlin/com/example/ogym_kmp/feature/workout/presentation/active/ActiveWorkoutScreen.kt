@@ -388,7 +388,8 @@ fun ActiveWorkoutScreen(
                                         WorkoutSetRow(
                                             setNumber = setIndex + 1,
                                             previous = previous?.toPreviousLabel(state.workout.preferredWeightUnit)
-                                                ?: "—", weight = input.weight,
+                                                ?: "—",
+                                            weight = input.weight,
                                             reps = input.reps,
                                             completed = set.completed,
                                             canComplete = canComplete,
