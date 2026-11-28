@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ogym_kmp.core.common.currentInstant
 import com.example.ogym_kmp.core.common.model.WeightUnit
+import com.example.ogym_kmp.core.common.model.convertWeightRounded
 import com.example.ogym_kmp.core.preferences.WeightUnitPreferences
 import com.example.ogym_kmp.feature.exercise.domain.model.Exercise
 import com.example.ogym_kmp.feature.exercise.domain.usecase.GetExercises
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -102,36 +104,43 @@ class TemplateEditorViewModel(
                 }
 
                 val exercisesById = getExercises().associateBy(Exercise::id)
+                val editorWeightUnit = weightUnitPreferences.weightUnit.first()
+                val exercises = template.exercises.sortedBy { it.positionInTemplate }
+                    .map { exercise ->
+                        ActiveWorkoutExerciseDraft(
+                            id = exercise.id,
+                            exerciseId = exercise.exerciseId,
+                            exerciseName = exercisesById[exercise.exerciseId]?.name
+                                ?: "Unknown exercise",
+                            positionInWorkout = exercise.positionInTemplate,
+                            muscleGroups = exercisesById[exercise.exerciseId]?.muscleGroups?.toSet()
+                                .orEmpty(),
+                            sets = exercise.sets.sortedBy { it.positionInExercise }
+                                .map { set ->
+                                    ActiveWorkoutSetDraft(
+                                        id = set.id,
+                                        positionInExercise = set.positionInExercise,
+                                        reps = set.targetReps,
+                                        weight = convertWeightRounded(
+                                            weight = set.targetWeight,
+                                            from = set.targetWeightUnit,
+                                            to = editorWeightUnit,
+                                        ),
+                                        weightUnit = editorWeightUnit,
+                                        completed = false,
+                                    )
+                                },
+                        )
+                    }
+
                 _uiState.update { state ->
                     state.copy(
-                        exercises = template.exercises.sortedBy { it.positionInTemplate }
-                            .map { exercise ->
-                                ActiveWorkoutExerciseDraft(
-                                    id = exercise.id,
-                                    exerciseId = exercise.exerciseId,
-                                    exerciseName = exercisesById[exercise.exerciseId]?.name
-                                        ?: "Unknown exercise",
-                                    positionInWorkout = exercise.positionInTemplate,
-                                    muscleGroups = exercisesById[exercise.exerciseId]?.muscleGroups?.toSet()
-                                        .orEmpty(),
-                                    sets = exercise.sets.sortedBy { it.positionInExercise }
-                                        .map { set ->
-                                            ActiveWorkoutSetDraft(
-                                                id = set.id,
-                                                positionInExercise = set.positionInExercise,
-                                                reps = set.targetReps,
-                                                weight = set.targetWeight,
-                                                weightUnit = set.targetWeightUnit,
-                                                completed = false,
-                                            )
-                                        },
-                                )
-                            },
+                        exercises = exercises,
                         name = template.name,
-                        inputs = template.exercises.flatMap { it.sets }.associate { set ->
+                        inputs = exercises.flatMap { it.sets }.associate { set ->
                             set.id to TemplateSetInputUi(
-                                weight = set.targetWeight.toString(),
-                                reps = set.targetReps.toString(),
+                                weight = set.weight.toString(),
+                                reps = set.reps.toString(),
                             )
                         },
                         loadingTemplate = false,
